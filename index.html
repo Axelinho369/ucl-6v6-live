@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Champions League 6v6 — Live Scoreboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Stiluri suplimentare pentru estetica de Champions League, tabele și elemente tactile */
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #102052 0%, #070d1f 62%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .glass-header {
+      background: linear-gradient(135deg, rgba(9, 18, 44, 0.96) 0%, rgba(22, 43, 107, 0.96) 100%);
+      backdrop-filter: blur(10px);
+    }
+    .score-pill {
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.06em;
+    }
+    .standings-table th,
+    .standings-table td {
+      padding: 0.55rem 0.25rem;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .standings-table th:nth-child(2),
+    .standings-table td:nth-child(2) {
+      text-align: left;
+      padding-left: 0.45rem;
+    }
+  </style>
+</head>
+<body class="pb-14 selection:bg-sky-400 selection:text-slate-950">
+
+  <!-- Antet principal cu status LIVE/LOCAL, comutator Spectator/Organizator (PIN 1337) și navigație -->
+  <header class="glass-header sticky top-0 z-50 border-b border-blue-900/80 shadow-lg">
+    <div class="mx-auto max-w-2xl px-3.5 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-wide text-white">
+              🏆 CHAMPIONS LEAGUE 6v6
+            </h1>
+            <span
+              id="liveBadge"
+              class="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 border border-amber-400/30"
+            >
+              ● LOCAL
+            </span>
+          </div>
+          <p id="editionSubtitle" class="mt-0.5 truncate text-xs font-medium text-sky-300">
+            Ediția Săptămânală · 3 Echipe · 18 Meciuri
+          </p>
+        </div>
+
+        <button
+          id="modeBtn"
+          type="button"
+          onclick="toggleAdminBox()"
+          class="shrink-0 rounded-full border border-blue-700/80 bg-blue-950/90 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:border-sky-400 hover:bg-blue-900 active:scale-95 cursor-pointer"
+        >
+          👁️ Spectator
+        </button>
+      </div>
+
+      <!-- Bară securizată pentru introducerea PIN-ului de Organizator (1337) -->
+      <div
+        id="pinBox"
+        class="hidden mt-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-xl border border-sky-400/80 bg-slate-950/95 p-2.5"
+      >
+        <input
+          id="pinInput"
+          type="password"
+          inputmode="numeric"
+          maxlength="6"
+          placeholder="PIN Organizator (ex: 1337)"
+          onkeydown="handlePinKeydown(event)"
+          class="w-full flex-1 rounded-lg border border-blue-800 bg-slate-900 px-3 py-2 text-sm font-bold tracking-[0.25em] text-white placeholder:tracking-normal placeholder:font-normal placeholder:text-slate-400 focus:border-sky-400 focus:outline-none"
+        />
+        <button
+          type="button"
+          onclick="submitPin()"
+          class="rounded-lg bg-sky-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-sky-300 active:scale-95 cursor-pointer"
+        >
+          Intră
+        </button>
+        <button
+          type="button"
+          onclick="hidePinBox()"
+          aria-label="Închide caseta PIN"
+          class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-slate-300 transition hover:bg-slate-800 active:scale-95 cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Cele 3 tab-uri principale ale aplicației -->
+      <nav aria-label="Secțiuni turneu" class="mt-3 grid grid-cols-3 gap-1.5">
+        <button
+          id="tabBtn-matches"
+          type="button"
+          onclick="switchTab('matches')"
+          class="tab-btn rounded-xl bg-sky-400 px-2 py-2.5 text-xs font-extrabold text-slate-950 shadow transition cursor-pointer"
+        >
+          ⚽ Meciuri
+        </button>
+        <button
+          id="tabBtn-standings"
+          type="button"
+          onclick="switchTab('standings')"
+          class="tab-btn rounded-xl bg-white/5 px-2 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10 cursor-pointer"
+        >
+          📊 Clasament
+        </button>
+        <button
+          id="tabBtn-teams"
+          type="button"
+          onclick="switchTab('teams')"
+          class="tab-btn rounded-xl bg-white/5 px-2 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10 cursor-pointer"
+        >
+          ⚙️ Echipe / Setări
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-2xl px-3.5 pt-4">
+    <!-- TAB 1: MECIURI (18 meciuri în 6 runde x 3 meciuri, 7 minute/meci) -->
+    <section id="tab-matches" class="section-panel block">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-800/70 bg-[#0e1836]/95 px-3.5 py-2.5 shadow">
+        <span class="text-xs text-slate-300">
+          Format: <strong class="font-bold text-white">6 Runde × 3 Meciuri (7 min)</strong>
+        </span>
+        <span id="progressBadge" class="text-xs font-extrabold text-sky-400">
+          0 / 18 jucate
+        </span>
+      </div>
+
+      <div id="matchesList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 2: CLASAMENT, FINALA MARE, PODIUM, PREMII & REZUMAT WHATSAPP -->
+    <section id="tab-standings" class="section-panel hidden space-y-3.5">
+      <div class="rounded-2xl border border-blue-800/70 bg-[#0e1836]/95 p-4 shadow-lg">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-400">
+            📊 Clasament Faza 1
+          </h2>
+          <span class="text-[11px] font-semibold text-slate-400">3p V · 1p E · 0p Î</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="standings-table w-full border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-blue-800/80 text-[11px] font-bold text-slate-400">
+                <th>#</th>
+                <th>Echipă</th>
+                <th>MJ</th>
+                <th>V</th>
+                <th>E</th>
+                <th>Î</th>
+                <th>GM-GP</th>
+                <th>GD</th>
+                <th>PCT</th>
+              </tr>
+            </thead>
+            <tbody id="standingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Finala Mare: 10 min + 3 serii penalty -->
+      <div class="rounded-2xl border border-amber-400/80 bg-gradient-to-br from-[#132559] to-[#1e1b4b] p-4 shadow-lg">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+            🔥 Finala Mare (10 Min + 3 Serii Penalty)
+          </h2>
+          <span id="finalStatusLabel" class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+            În așteptare
+          </span>
+        </div>
+
+        <div class="my-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div id="finalTeam1" class="text-xs sm:text-sm font-extrabold text-white">Locul 1</div>
+          <div
+            id="finalScoreDisplay"
+            class="score-pill min-w-[76px] rounded-xl border border-amber-400/40 bg-slate-950/90 px-3 py-1.5 text-center text-lg font-black text-amber-300"
+          >
+            0 - 0
+          </div>
+          <div id="finalTeam2" class="text-right text-xs sm:text-sm font-extrabold text-white">Locul 2</div>
+        </div>
+
+        <div id="finalPenaltyText" class="min-h-[18px] text-center text-xs font-bold text-amber-300"></div>
+
+        <div
+          id="finalAdminControls"
+          class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-amber-400/30 pt-3"
+        >
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick="changeFinalGoal(1, 1)"
+              class="rounded-lg border border-blue-500/60 bg-blue-800/80 px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-700 active:scale-95 cursor-pointer"
+            >
+              +1 L1
+            </button>
+            <button
+              type="button"
+              onclick="changeFinalGoal(1, -1)"
+              class="rounded-lg border border-red-800/80 bg-red-950/80 px-2.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-900 active:scale-95 cursor-pointer"
+            >
+              -1
+            </button>
+          </div>
+
+          <button
+            id="finalDoneBtn"
+            type="button"
+            onclick="toggleFinalDone()"
+            class="rounded-lg border border-emerald-500/60 bg-emerald-950/80 px-3 py-1.5 text-xs font-extrabold text-emerald-300 transition hover:bg-emerald-900 active:scale-95 cursor-pointer"
+          >
+            Marchează Finalizată
+          </button>
+
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick="changeFinalGoal(2, -1)"
+              class="rounded-lg border border-red-800/80 bg-red-950/80 px-2.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-900 active:scale-95 cursor-pointer"
+            >
+              -1
+            </button>
+            <button
+              type="button"
+              onclick="changeFinalGoal(2, 1)"
+              class="rounded-lg border border-blue-500/60 bg-blue-800/80 px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-700 active:scale-95 cursor-pointer"
+            >
+              +1 L2
+            </button>
+          </div>
+
+          <div class="mt-1.5 w-full">
+            <label for="penaltyInput" class="sr-only">Scor penalty</label>
+            <input
+              id="penaltyInput"
+              type="text"
+              placeholder="Penalty (ex: 3-2 pen.)"
+              oninput="updatePenaltyText(this.value)"
+              class="w-full rounded-lg border border-blue-800 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-amber-400 focus:outline-none disabled:opacity-60"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Podium, MVP și Golgheter -->
+      <div class="rounded-2xl border border-blue-800/70 bg-[#0e1836]/95 p-4 shadow-lg">
+        <h2 class="mb-3 text-xs font-extrabold uppercase tracking-wider text-sky-400">
+          🏅 Podium & Premii Individuale
+        </h2>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-blue-800/60 bg-[#14224a] px-3 py-2.5 text-xs sm:text-sm font-bold">
+            <span>🥇 Locul 1 (Campioană)</span>
+            <span id="pod1" class="text-right text-amber-300">—</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-blue-800/60 bg-[#14224a] px-3 py-2.5 text-xs sm:text-sm font-bold">
+            <span>🥈 Locul 2 (Vicecampioană)</span>
+            <span id="pod2" class="text-right text-slate-200">—</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-blue-800/60 bg-[#14224a] px-3 py-2.5 text-xs sm:text-sm font-bold">
+            <span>🥉 Locul 3</span>
+            <span id="pod3" class="text-right text-amber-500">—</span>
+          </div>
+        </div>
+
+        <div class="mt-3.5 space-y-2.5">
+          <div>
+            <label for="mvpInput" class="mb-1 block text-xs font-semibold text-slate-300">
+              ⭐ MVP-ul Turneului
+            </label>
+            <input
+              id="mvpInput"
+              type="text"
+              placeholder="Numele MVP-ului"
+              oninput="updateAward('mvp', this.value)"
+              disabled
+              class="w-full rounded-xl border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+
+          <div>
+            <label for="scorerInput" class="mb-1 block text-xs font-semibold text-slate-300">
+              ⚽ Golgheterul Turneului
+            </label>
+            <input
+              id="scorerInput"
+              type="text"
+              placeholder="Numele golgheterului + nr. goluri"
+              oninput="updateAward('scorer', this.value)"
+              disabled
+              class="w-full rounded-xl border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onclick="copyWhatsAppSummary()"
+        class="w-full rounded-xl bg-emerald-500 px-4 py-3 text-xs sm:text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400 active:scale-[0.99] cursor-pointer"
+      >
+        📋 Copiază Rezumat pentru WhatsApp
+      </button>
+    </section>
+
+    <!-- TAB 3: ECHIPE, JUCĂTORI & RESET SĂPTĂMÂNAL -->
+    <section id="tab-teams" class="section-panel hidden space-y-3.5">
+      <div class="rounded-2xl border border-blue-800/70 bg-[#0e1836]/95 p-4 shadow-lg">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-400">
+            ✏️ Nume Ediție, Echipe & Jucători
+          </h2>
+          <span id="adminHintBadge" class="text-[11px] font-semibold text-slate-400">
+            Doar Organizator (PIN 1337)
+          </span>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label for="editionInput" class="mb-1 block text-xs font-semibold text-slate-300">
+              Titlu / Dată Ediție
+            </label>
+            <input
+              id="editionInput"
+              type="text"
+              oninput="updateEdition(this.value)"
+              disabled
+              class="w-full rounded-xl border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm text-white focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+
+          <div class="rounded-xl border border-blue-800/50 bg-[#14224a]/70 p-3 space-y-2">
+            <label for="teamAInput" class="block text-xs font-bold text-sky-300">Echipa A</label>
+            <input
+              id="teamAInput"
+              type="text"
+              oninput="updateTeamName('A', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm font-semibold text-white focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+            <input
+              id="playersAInput"
+              type="text"
+              placeholder="Jucători Echipa A (separați prin virgulă)"
+              oninput="updatePlayers('A', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800/80 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+
+          <div class="rounded-xl border border-blue-800/50 bg-[#14224a]/70 p-3 space-y-2">
+            <label for="teamBInput" class="block text-xs font-bold text-sky-300">Echipa B</label>
+            <input
+              id="teamBInput"
+              type="text"
+              oninput="updateTeamName('B', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm font-semibold text-white focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+            <input
+              id="playersBInput"
+              type="text"
+              placeholder="Jucători Echipa B (separați prin virgulă)"
+              oninput="updatePlayers('B', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800/80 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+
+          <div class="rounded-xl border border-blue-800/50 bg-[#14224a]/70 p-3 space-y-2">
+            <label for="teamCInput" class="block text-xs font-bold text-sky-300">Echipa C</label>
+            <input
+              id="teamCInput"
+              type="text"
+              oninput="updateTeamName('C', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800 bg-slate-950 px-3 py-2 text-xs sm:text-sm font-semibold text-white focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+            <input
+              id="playersCInput"
+              type="text"
+              placeholder="Jucători Echipa C (separați prin virgulă)"
+              oninput="updatePlayers('C', this.value)"
+              disabled
+              class="w-full rounded-lg border border-blue-800/80 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Secțiune reset vizibilă doar în modul Organizator -->
+      <div id="adminResetCard" class="hidden rounded-2xl border border-amber-400/60 bg-[#0e1836]/95 p-4 shadow-lg">
+        <h2 class="mb-1 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+          🔄 Template Săptămânal (Reset)
+        </h2>
+        <p class="mb-3 text-xs text-slate-300">
+          Pregătește o nouă ediție săptămânală păstrând echipele și loturile sau resetează complet turneul.
+        </p>
+
+        <button
+          type="button"
+          onclick="resetScoresKeepTeams()"
+          class="w-full rounded-xl border border-blue-500 bg-blue-900/80 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-blue-100 transition hover:bg-blue-800 active:scale-[0.99] cursor-pointer"
+        >
+          🔄 Ediție Nouă (Păstrează Echipele)
+        </button>
+
+        <button
+          type="button"
+          onclick="resetAllFactory()"
+          class="mt-2.5 w-full rounded-xl border border-red-600/80 bg-red-950/90 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-red-200 transition hover:bg-red-900 active:scale-[0.99] cursor-pointer"
+        >
+          🗑️ Reset Complet (De la Zero)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Notificare discretă în partea de jos (fără alert()) -->
+  <div
+    id="toast"
+    role="status"
+    aria-live="polite"
+    class="pointer-events-none fixed bottom-4 left-1/2 z-50 hidden -translate-x-1/2 rounded-full bg-emerald-400 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-xl"
+  >
+    Copiat!
+  </div>
+
+  <script>
+    // Endpoint-ul Firebase Realtime Database pentru sincronizare live și fallback localStorage
+    const LIVE_ENDPOINT = "https://ucl-6v6-championship-default-rtdb.europe-west1.firebasedatabase.app/ucl_6v6_tournament.json";
+    const STORAGE_KEY = "ucl_6v6_weekly_v7";
+    const ADMIN_PIN = "1337";
+
+    let isAdmin = false;
+    let isEditingInput = false;
+    let isCloudLive = false;
+    let lastRemoteSerialized = "";
+    let toastTimer = null;
+
+    // Fiecare rundă are 3 meciuri de 7 minute, cu a treia echipă în repaus / arbitraj
+    const PAIR_PATTERN = [
+      ["A", "B", "C"],
+      ["C", "A", "B"],
+      ["B", "C", "A"]
+    ];
+
+    function buildInitialMatches() {
+      const list = [];
+      let matchNumber = 1;
+      for (let round = 1; round <= 6; round++) {
+        PAIR_PATTERN.forEach(function ([home, away, rest]) {
+          list.push({
+            id: matchNumber++,
+            round: round,
+            home: home,
+            away: away,
+            rest: rest,
+            gHome: 0,
+            gAway: 0,
+            played: false
+          });
+        });
+      }
+      return list;
+    }
+
+    function defaultState() {
+      return {
+        updatedAt: Date.now(),
+        edition: "Ediția Săptămânală · 3 Echipe · 18 Meciuri",
+        teams: {
+          A: "Echipa A (Real)",
+          B: "Echipa B (City)",
+          C: "Echipa C (Bayern)"
+        },
+        players: {
+          A: "",
+          B: "",
+          C: ""
+        },
+        matches: buildInitialMatches(),
+        finalMatch: {
+          g1: 0,
+          g2: 0,
+          played: false,
+          pen: ""
+        },
+        awards: {
+          mvp: "",
+          scorer: ""
+        }
+      };
+    }
+
+    function normalizeState(rawObj) {
+      const base = defaultState();
+      if (!rawObj || typeof rawObj !== "object") return base;
+      const merged = Object.assign(base, rawObj);
+      merged.teams = Object.assign(base.teams, rawObj.teams || {});
+      merged.players = Object.assign(base.players, rawObj.players || {});
+      merged.finalMatch = Object.assign(base.finalMatch, rawObj.finalMatch || {});
+      merged.awards = Object.assign(base.awards, rawObj.awards || {});
+
+      if (!Array.isArray(rawObj.matches) || rawObj.matches.length !== 18) {
+        merged.matches = buildInitialMatches();
+      } else {
+        const template = buildInitialMatches();
+        merged.matches = rawObj.matches.map(function (m, idx) {
+          const fallbackMatch = template[idx] || { id: idx + 1, round: 1, home: "A", away: "B", rest: "C" };
+          return {
+            id: m && typeof m.id === "number" ? m.id : fallbackMatch.id,
+            round: m && typeof m.round === "number" ? m.round : fallbackMatch.round,
+            home: m && m.home ? m.home : fallbackMatch.home,
+            away: m && m.away ? m.away : fallbackMatch.away,
+            rest: m && m.rest ? m.rest : fallbackMatch.rest,
+            gHome: m && typeof m.gHome === "number" ? Math.max(0, m.gHome) : 0,
+            gAway: m && typeof m.gAway === "number" ? Math.max(0, m.gAway) : 0,
+            played: Boolean(m && m.played)
+          };
+        });
+      }
+      return merged;
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return normalizeState(raw ? JSON.parse(raw) : null);
+      } catch (err) {
+        return defaultState();
+      }
+    }
+
+    let state = loadLocalState();
+
+    function updateLiveBadge(live) {
+      isCloudLive = Boolean(live);
+      const badge = document.getElementById("liveBadge");
+      if (!badge) return;
+      if (isCloudLive) {
+        badge.textContent = "● LIVE";
+        badge.className =
+          "inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 border border-emerald-400/40";
+      } else {
+        badge.textContent = "● LOCAL";
+        badge.className =
+          "inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 border border-amber-400/30";
+      }
+    }
+
+    function pushCloudState() {
+      state.updatedAt = Date.now();
+      const payload = JSON.stringify(state);
+      fetch(LIVE_ENDPOINT, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: payload
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error("Firebase PUT error: " + res.status);
+          lastRemoteSerialized = payload;
+          updateLiveBadge(true);
+        })
+        .catch(function () {
+          updateLiveBadge(false);
+        });
+    }
+
+    function pullCloudState() {
+      if (isEditingInput) return;
+      fetch(LIVE_ENDPOINT + "?t=" + Date.now(), { cache: "no-store" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("Firebase GET error: " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          updateLiveBadge(true);
+          if (!data) {
+            pushCloudState();
+            return;
+          }
+          const serialized = JSON.stringify(data);
+          if (serialized !== lastRemoteSerialized) {
+            lastRemoteSerialized = serialized;
+            state = normalizeState(data);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (err) {}
+            renderAll();
+          }
+        })
+        .catch(function () {
+          updateLiveBadge(false);
+        });
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {}
+      pushCloudState();
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.remove("hidden");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        toast.classList.add("hidden");
+      }, 2200);
+    }
+
+    function toggleAdminBox() {
+      if (isAdmin) {
+        isAdmin = false;
+        hidePinBox();
+        renderAll();
+        showToast("Mod Spectator activat");
+        return;
+      }
+      const box = document.getElementById("pinBox");
+      box.classList.toggle("hidden");
+      if (!box.classList.contains("hidden")) {
+        const input = document.getElementById("pinInput");
+        input.value = "";
+        setTimeout(function () {
+          input.focus();
+        }, 30);
+      }
+    }
+
+    function hidePinBox() {
+      document.getElementById("pinBox").classList.add("hidden");
+      document.getElementById("pinInput").value = "";
+    }
+
+    function handlePinKeydown(event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submitPin();
+      } else if (event.key === "Escape") {
+        hidePinBox();
+      }
+    }
+
+    function submitPin() {
+      const input = document.getElementById("pinInput");
+      const pinValue = input.value.trim();
+      if (pinValue === ADMIN_PIN) {
+        isAdmin = true;
+        hidePinBox();
+        renderAll();
+        showToast("Mod Organizator deblocat");
+      } else {
+        input.value = "";
+        input.focus();
+        showToast("PIN incorect!");
+      }
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".section-panel").forEach(function (panel) {
+        panel.classList.add("hidden");
+        panel.classList.remove("block");
+      });
+
+      const activePanel = document.getElementById("tab-" + tabName);
+      if (activePanel) {
+        activePanel.classList.remove("hidden");
+        activePanel.classList.add("block");
+      }
+
+      document.querySelectorAll(".tab-btn").forEach(function (btn) {
+        const isCurrent = btn.id === "tabBtn-" + tabName;
+        if (isCurrent) {
+          btn.className =
+            "tab-btn rounded-xl bg-sky-400 px-2 py-2.5 text-xs font-extrabold text-slate-950 shadow transition cursor-pointer";
+        } else {
+          btn.className =
+            "tab-btn rounded-xl bg-white/5 px-2 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10 cursor-pointer";
+        }
+      });
+
+      pullCloudState();
+    }
+
+    function computeStandings() {
+      const stats = {
+        A: { key: "A", name: state.teams.A, mj: 0, v: 0, e: 0, i: 0, gm: 0, gp: 0, pts: 0 },
+        B: { key: "B", name: state.teams.B, mj: 0, v: 0, e: 0, i: 0, gm: 0, gp: 0, pts: 0 },
+        C: { key: "C", name: state.teams.C, mj: 0, v: 0, e: 0, i: 0, gm: 0, gp: 0, pts: 0 }
+      };
+
+      state.matches.forEach(function (m) {
+        if (!m.played) return;
+        const home = stats[m.home];
+        const away = stats[m.away];
+        if (!home || !away) return;
+
+        home.mj += 1;
+        away.mj += 1;
+        home.gm += m.gHome;
+        home.gp += m.gAway;
+        away.gm += m.gAway;
+        away.gp += m.gHome;
+
+        if (m.gHome > m.gAway) {
+          home.v += 1;
+          home.pts += 3;
+          away.i += 1;
+        } else if (m.gHome < m.gAway) {
+          away.v += 1;
+          away.pts += 3;
+          home.i += 1;
+        } else {
+          home.e += 1;
+          away.e += 1;
+          home.pts += 1;
+          away.pts += 1;
+        }
+      });
+
+      return Object.values(stats).sort(function (a, b) {
+        if (b.pts !== a.pts) return b.pts - a.pts;
+        const gdA = a.gm - a.gp;
+        const gdB = b.gm - b.gp;
+        if (gdB !== gdA) return gdB - gdA;
+        if (b.gm !== a.gm) return b.gm - a.gm;
+        return a.key.localeCompare(b.key);
+      });
+    }
+
+    function changeGoal(matchId, side, delta) {
+      if (!isAdmin) return;
+      const match = state.matches.find(function (m) {
+        return m.id === matchId;
+      });
+      if (!match) return;
+      if (side === "home") {
+        match.gHome = Math.max(0, match.gHome + delta);
+      } else {
+        match.gAway = Math.max(0, match.gAway + delta);
+      }
+      saveState();
+      renderAll();
+    }
+
+    function togglePlayed(matchId) {
+      if (!isAdmin) return;
+      const match = state.matches.find(function (m) {
+        return m.id === matchId;
+      });
+      if (!match) return;
+      match.played = !match.played;
+      saveState();
+      renderAll();
+    }
+
+    function changeFinalGoal(side, delta) {
+      if (!isAdmin) return;
+      if (side === 1) {
+        state.finalMatch.g1 = Math.max(0, state.finalMatch.g1 + delta);
+      } else {
+        state.finalMatch.g2 = Math.max(0, state.finalMatch.g2 + delta);
+      }
+      saveState();
+      renderAll();
+    }
+
+    function toggleFinalDone() {
+      if (!isAdmin) return;
+      state.finalMatch.played = !state.finalMatch.played;
+      saveState();
+      renderAll();
+    }
+
+    function updatePenaltyText(val) {
+      if (!isAdmin) return;
+      state.finalMatch.pen = val;
+      saveState();
+      renderStandingsAndFinal();
+    }
+
+    function updateAward(field, val) {
+      if (!isAdmin) return;
+      state.awards[field] = val;
+      saveState();
+      renderStandingsAndFinal();
+    }
+
+    function updateEdition(val) {
+      if (!isAdmin) return;
+      state.edition = val;
+      saveState();
+      document.getElementById("editionSubtitle").textContent = val;
+    }
+
+    function updateTeamName(key, val) {
+      if (!isAdmin) return;
+      state.teams[key] = val || "Echipa " + key;
+      saveState();
+      renderAll();
+    }
+
+    function updatePlayers(key, val) {
+      if (!isAdmin) return;
+      state.players[key] = val;
+      saveState();
+    }
+
+    function resetScoresKeepTeams() {
+      if (!isAdmin) return;
+      state.matches = buildInitialMatches();
+      state.finalMatch = { g1: 0, g2: 0, played: false, pen: "" };
+      state.awards = { mvp: "", scorer: "" };
+      saveState();
+      renderAll();
+      showToast("Ediție nouă pregătită!");
+    }
+
+    function resetAllFactory() {
+      if (!isAdmin) return;
+      state = defaultState();
+      saveState();
+      renderAll();
+      showToast("Reset complet realizat!");
+    }
+
+    function escapeHtml(text) {
+      return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderMatches() {
+      const container = document.getElementById("matchesList");
+      if (!container) return;
+      container.innerHTML = "";
+
+      let currentRound = 0;
+      let playedCount = 0;
+
+      state.matches.forEach(function (m) {
+        if (m.played) playedCount += 1;
+
+        if (m.round !== currentRound) {
+          currentRound = m.round;
+          const roundHeader = document.createElement("h2");
+          roundHeader.className =
+            "pt-2 pb-1 text-xs font-extrabold uppercase tracking-widest text-amber-300";
+          roundHeader.textContent = "Runda " + currentRound;
+          container.appendChild(roundHeader);
+        }
+
+        const homeName = escapeHtml(state.teams[m.home] || ("Echipa " + m.home));
+        const awayName = escapeHtml(state.teams[m.away] || ("Echipa " + m.away));
+        const restName = escapeHtml(state.teams[m.rest] || ("Echipa " + m.rest));
+        const playersHome = (state.players[m.home] || "").trim();
+        const playersAway = (state.players[m.away] || "").trim();
+
+        const card = document.createElement("div");
+        card.className =
+          "rounded-2xl border p-3 shadow transition " +
+          (m.played
+            ? "border-emerald-500/50 bg-[#14224a]"
+            : "border-blue-800/70 bg-[#14224a]/90");
+
+        let adminMarkup = "";
+        if (isAdmin) {
+          adminMarkup =
+            '<div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-blue-700/70 pt-2.5">' +
+              '<div class="flex items-center gap-1.5">' +
+                '<button type="button" onclick="changeGoal(' + m.id + ', \'home\', 1)" class="rounded-lg border border-blue-500/60 bg-blue-800/80 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 active:scale-95 cursor-pointer">+1</button>' +
+                '<button type="button" onclick="changeGoal(' + m.id + ', \'home\', -1)" class="rounded-lg border border-red-800/80 bg-red-950/80 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900 active:scale-95 cursor-pointer">-1</button>' +
+              '</div>' +
+              '<button type="button" onclick="togglePlayed(' + m.id + ')" class="rounded-lg border px-3 py-1.5 text-xs font-extrabold transition active:scale-95 cursor-pointer ' +
+                (m.played
+                  ? "border-emerald-400 bg-emerald-500 text-slate-950"
+                  : "border-emerald-600/70 bg-emerald-950/80 text-emerald-300 hover:bg-emerald-900") +
+              '">' +
+                (m.played ? "✓ Jucat" : "Marchează Jucat") +
+              '</button>' +
+              '<div class="flex items-center gap-1.5">' +
+                '<button type="button" onclick="changeGoal(' + m.id + ', \'away\', -1)" class="rounded-lg border border-red-800/80 bg-red-950/80 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900 active:scale-95 cursor-pointer">-1</button>' +
+                '<button type="button" onclick="changeGoal(' + m.id + ', \'away\', 1)" class="rounded-lg border border-blue-500/60 bg-blue-800/80 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 active:scale-95 cursor-pointer">+1</button>' +
+              '</div>' +
+            '</div>';
+        }
+
+        const rosterLine =
+          playersHome || playersAway
+            ? '<div class="mt-1.5 flex justify-between gap-3 text-[10px] text-slate-400">' +
+                '<span class="truncate">' + escapeHtml(playersHome) + '</span>' +
+                '<span class="truncate text-right">' + escapeHtml(playersAway) + '</span>' +
+              '</div>'
+            : "";
+
+        card.innerHTML =
+          '<div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">' +
+            '<span>Meci #' + m.id + ' · <strong class="text-slate-200">7 min</strong></span>' +
+            '<span>Stă / Arbitru: <strong class="text-sky-300">' + restName + '</strong></span>' +
+          '</div>' +
+          '<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">' +
+            '<div class="text-xs sm:text-sm font-bold text-white">' + homeName + '</div>' +
+            '<div class="score-pill min-w-[74px] rounded-xl border border-blue-800 bg-slate-950/90 px-3 py-1.5 text-center text-base sm:text-lg font-black text-white">' +
+              m.gHome + ' - ' + m.gAway +
+            '</div>' +
+            '<div class="text-right text-xs sm:text-sm font-bold text-white">' + awayName + '</div>' +
+          '</div>' +
+          rosterLine +
+          adminMarkup;
+
+        container.appendChild(card);
+      });
+
+      document.getElementById("progressBadge").textContent = playedCount + " / 18 jucate";
+    }
+
+    function renderStandingsAndFinal() {
+      const table = computeStandings();
+      const tbody = document.getElementById("standingsBody");
+      if (!tbody) return;
+      tbody.innerHTML = "";
+
+      table.forEach(function (row, idx) {
+        const gd = row.gm - row.gp;
+        const isQualified = idx < 2;
+        const tr = document.createElement("tr");
+        tr.className = isQualified
+          ? "border-b border-blue-800/40 bg-emerald-500/10"
+          : "border-b border-blue-800/40";
+
+        tr.innerHTML =
+          '<td class="' + (isQualified ? "font-black text-emerald-400" : "font-semibold text-slate-300") + '">' + (idx + 1) + "</td>" +
+          '<td class="font-bold text-white">' +
+            escapeHtml(row.name) +
+            (isQualified
+              ? '<span class="ml-1.5 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">FINALĂ</span>'
+              : "") +
+          "</td>" +
+          "<td>" + row.mj + "</td>" +
+          "<td>" + row.v + "</td>" +
+          "<td>" + row.e + "</td>" +
+          "<td>" + row.i + "</td>" +
+          "<td>" + row.gm + "-" + row.gp + "</td>" +
+          "<td>" + (gd > 0 ? "+" + gd : gd) + "</td>" +
+          '<td class="font-black text-sky-300">' + row.pts + "</td>";
+
+        tbody.appendChild(tr);
+      });
+
+      const t1 = (table[0] && table[0].name) || "Locul 1";
+      const t2 = (table[1] && table[1].name) || "Locul 2";
+      const t3 = (table[2] && table[2].name) || "Locul 3";
+
+      document.getElementById("finalTeam1").textContent = t1;
+      document.getElementById("finalTeam2").textContent = t2;
+      document.getElementById("finalScoreDisplay").textContent =
+        state.finalMatch.g1 + " - " + state.finalMatch.g2;
+      document.getElementById("finalPenaltyText").textContent = state.finalMatch.pen
+        ? "Penalty: " + state.finalMatch.pen
+        : "";
+
+      const statusLabel = document.getElementById("finalStatusLabel");
+      const finalDoneBtn = document.getElementById("finalDoneBtn");
+
+      if (state.finalMatch.played) {
+        statusLabel.textContent = "Finalizată";
+        statusLabel.className =
+          "rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-300";
+        finalDoneBtn.textContent = "✓ Finală Încheiată";
+        finalDoneBtn.className =
+          "rounded-lg border border-emerald-400 bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 transition active:scale-95 cursor-pointer";
+      } else {
+        statusLabel.textContent = "În așteptare";
+        statusLabel.className =
+          "rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-200";
+        finalDoneBtn.textContent = "Marchează Finalizată";
+        finalDoneBtn.className =
+          "rounded-lg border border-emerald-600/70 bg-emerald-950/80 px-3 py-1.5 text-xs font-extrabold text-emerald-300 transition hover:bg-emerald-900 active:scale-95 cursor-pointer";
+      }
+
+      let champ = "—";
+      let runner = "—";
+      if (state.finalMatch.played) {
+        if (state.finalMatch.g1 > state.finalMatch.g2) {
+          champ = t1;
+          runner = t2;
+        } else if (state.finalMatch.g2 > state.finalMatch.g1) {
+          champ = t2;
+          runner = t1;
+        } else {
+          champ = t1 + " / " + t2 + (state.finalMatch.pen ? " (" + state.finalMatch.pen + ")" : " (Egal)");
+          runner = "Decis la penalty";
+        }
+      }
+
+      document.getElementById("pod1").textContent = champ;
+      document.getElementById("pod2").textContent = runner;
+      document.getElementById("pod3").textContent = t3;
+    }
+
+    function renderAll() {
+      const modeBtn = document.getElementById("modeBtn");
+      if (isAdmin) {
+        modeBtn.textContent = "🔓 Organizator";
+        modeBtn.className =
+          "shrink-0 rounded-full border border-emerald-400 bg-emerald-500/20 px-3.5 py-2 text-xs font-extrabold text-emerald-300 shadow transition hover:bg-emerald-500/30 active:scale-95 cursor-pointer";
+      } else {
+        modeBtn.textContent = "👁️ Spectator";
+        modeBtn.className =
+          "shrink-0 rounded-full border border-blue-700/80 bg-blue-950/90 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:border-sky-400 hover:bg-blue-900 active:scale-95 cursor-pointer";
+      }
+
+      document.getElementById("editionSubtitle").textContent =
+        state.edition || "Ediția Săptămânală · 3 Echipe · 18 Meciuri";
+
+      const editableIds = [
+        "editionInput",
+        "teamAInput",
+        "teamBInput",
+        "teamCInput",
+        "playersAInput",
+        "playersBInput",
+        "playersCInput",
+        "mvpInput",
+        "scorerInput",
+        "penaltyInput"
+      ];
+      const activeId = document.activeElement ? document.activeElement.id : "";
+
+      if (activeId !== "editionInput") document.getElementById("editionInput").value = state.edition;
+      if (activeId !== "teamAInput") document.getElementById("teamAInput").value = state.teams.A;
+      if (activeId !== "teamBInput") document.getElementById("teamBInput").value = state.teams.B;
+      if (activeId !== "teamCInput") document.getElementById("teamCInput").value = state.teams.C;
+      if (activeId !== "playersAInput") document.getElementById("playersAInput").value = state.players.A;
+      if (activeId !== "playersBInput") document.getElementById("playersBInput").value = state.players.B;
+      if (activeId !== "playersCInput") document.getElementById("playersCInput").value = state.players.C;
+      if (activeId !== "mvpInput") document.getElementById("mvpInput").value = state.awards.mvp;
+      if (activeId !== "scorerInput") document.getElementById("scorerInput").value = state.awards.scorer;
+      if (activeId !== "penaltyInput") document.getElementById("penaltyInput").value = state.finalMatch.pen;
+
+      editableIds.forEach(function (id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = !isAdmin;
+        el.onfocus = function () {
+          isEditingInput = true;
+        };
+        el.onblur = function () {
+          isEditingInput = false;
+          pullCloudState();
+        };
+      });
+
+      const adminHintBadge = document.getElementById("adminHintBadge");
+      if (adminHintBadge) {
+        adminHintBadge.textContent = isAdmin
+          ? "Mod Organizator Activ"
+          : "Doar Organizator (PIN 1337)";
+        adminHintBadge.className = isAdmin
+          ? "text-[11px] font-extrabold text-emerald-300"
+          : "text-[11px] font-semibold text-slate-400";
+      }
+
+      document.getElementById("finalAdminControls").classList.toggle("hidden", !isAdmin);
+      document.getElementById("adminResetCard").classList.toggle("hidden", !isAdmin);
+
+      renderMatches();
+      renderStandingsAndFinal();
+    }
+
+    function copyWhatsAppSummary() {
+      const table = computeStandings();
+      const first = table[0] || { name: "Locul 1" };
+      const second = table[1] || { name: "Locul 2" };
+
+      let text = "🏆 *" + (state.edition || "CHAMPIONS LEAGUE 6v6").toUpperCase() + "*\n\n📊 *CLASAMENT FAZA 1:*\n";
+      table.forEach(function (row, index) {
+        const gd = row.gm - row.gp;
+        text +=
+          (index + 1) +
+          ". *" +
+          row.name +
+          "* — " +
+          row.pts +
+          "p (" +
+          row.mj +
+          " MJ, golaveraj " +
+          (gd >= 0 ? "+" + gd : gd) +
+          ")\n";
+      });
+
+      text += "\n🔥 *FINALA MARE (10 min + 3 serii penalty):*\n";
+      text += first.name + " *" + state.finalMatch.g1 + " - " + state.finalMatch.g2 + "* " + second.name;
+      if (state.finalMatch.pen) {
+        text += " _(Penalty: " + state.finalMatch.pen + ")_";
+      }
+
+      if (state.awards.mvp) {
+        text += "\n\n⭐ *MVP:* " + state.awards.mvp;
+      }
+      if (state.awards.scorer) {
+        text += "\n⚽ *Golgheter:* " + state.awards.scorer;
+      }
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard
+          .writeText(text)
+          .then(function () {
+            showToast("Rezumat copiat pentru WhatsApp!");
+          })
+          .catch(function () {
+            fallbackCopy(text);
+          });
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand("copy");
+        showToast("Rezumat copiat pentru WhatsApp!");
+      } catch (err) {
+        showToast("Nu s-a putut copia automat");
+      }
+      document.body.removeChild(textarea);
+    }
+
+    renderAll();
+    pullCloudState();
+    setInterval(pullCloudState, 2500);
+  </script>
+</body>
+</html>
